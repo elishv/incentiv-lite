@@ -44,6 +44,100 @@ class INCV_Helpers {
      * @param callable $callback Prints the inline CSS or JS.
      * @return string
      */
+    /**
+     * Sanitize a decoded request structure (JSON object or posted array) recursively.
+     *
+     * First pass on any request array before it reaches a field-level schema:
+     * - keys: string keys go through sanitize_key(), integer keys through absint();
+     * - strings: script/style blocks removed, then wp_kses_post() (event handlers and unsafe markup removed);
+     * - integers, floats and booleans are kept as they are;
+     * - null, objects and anything nested deeper than $max_depth are dropped;
+     * - each level is capped at $max_items entries.
+     * The caller then validates every field against its own allow-list (whitelisted
+     * keys, cast types, enum checks), so this is never the only sanitizing step.
+     *
+     * @param mixed $data      Unslashed request data.
+     * @param int   $max_depth Maximum nesting depth.
+     * @param int   $max_items Maximum entries per level.
+     * @return array
+     */
+    public static function sanitize_request_tree($data, $max_depth = 6, $max_items = 500) {
+        if (!is_array($data) || $max_depth < 1) {
+            return array();
+        }
+        $clean = array();
+        foreach ($data as $key => $value) {
+            if (count($clean) >= $max_items) {
+                break;
+            }
+            $key = is_int($key) ? absint($key) : sanitize_key((string) $key);
+            if ('' === $key) {
+                continue;
+            }
+            if (is_array($value)) {
+                $clean[$key] = self::sanitize_request_tree($value, $max_depth - 1, $max_items);
+            } elseif (is_string($value)) {
+                // Script/style blocks are removed with their content (as wp_strip_all_tags() does), then kses.
+                $value       = preg_replace('@<(script|style)[^>]*?>.*?</\\1>@si', '', wp_check_invalid_utf8($value));
+                $clean[$key] = wp_kses_post((string) $value);
+            } elseif (is_int($value) || is_float($value) || is_bool($value)) {
+                $clean[$key] = $value;
+            }
+        }
+        return $clean;
+    }
+
+    /**
+     * Turn an already-sanitized posted list (e.g. map_deep($list, 'absint')) into a clean,
+     * re-indexed list: only top-level scalar values that are non-empty / greater than 0
+     * are kept (nested arrays are dropped), duplicates removed, request keys discarded.
+     *
+     * @param mixed $values Sanitized values.
+     * @param int   $max    Maximum number of entries.
+     * @return array
+     */
+    public static function clean_list($values, $max = 1000) {
+        $out = array();
+        foreach ((array) $values as $value) {
+            if (is_scalar($value) && $value && !in_array($value, $out, true)) {
+                $out[] = $value;
+                if (count($out) >= $max) {
+                    break;
+                }
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * Read one POST field that carries a JSON object/array, decode it and sanitize every
+     * key and value with sanitize_request_tree(). Returns an empty array when the field is
+     * missing, not a string, longer than $max_length or not valid JSON.
+     *
+     * The nonce and capability are checked by the caller before this runs.
+     *
+     * @param string $field      POST field name.
+     * @param int    $max_length Maximum accepted JSON length in bytes.
+     * @return array
+     */
+    public static function get_posted_json($field, $max_length = 200000) {
+        // phpcs:disable WordPress.Security.NonceVerification.Missing -- Nonce verified by the calling AJAX handler.
+        if (!isset($_POST[$field]) || !is_string($_POST[$field])) {
+            return array();
+        }
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- JSON text: unslashed and length-checked here, decoded below, then every key and value is sanitized by sanitize_request_tree() before it is returned.
+        $json = wp_unslash($_POST[$field]);
+        // phpcs:enable WordPress.Security.NonceVerification.Missing
+        if ('' === $json || strlen($json) > $max_length) {
+            return array();
+        }
+        $decoded = json_decode($json, true, 32);
+        if (!is_array($decoded)) {
+            return array();
+        }
+        return self::sanitize_request_tree($decoded);
+    }
+
     public static function capture($callback) {
         ob_start();
         try {

@@ -86,60 +86,65 @@ class INCV_Product_Gifts_V2 {
     }
 
     /**
-     * Clean one attribute key or value sent by the shopper.
+     * Decode a posted gift-attributes payload into a flat list of key => value strings.
      *
-     * sanitize_text_field() is not used here on purpose: it deletes "%xx" sequences,
-     * and WooCommerce stores non-Latin term slugs URL-encoded (e.g. "100-%d7%92%d7%a8%d7%9d").
-     * This strips tags, line breaks, control characters and invalid UTF-8, and caps the length.
+     * This only decodes and bounds the payload (JSON string or array, max 10 000 bytes,
+     * max 50 pairs, scalar values only, 200 characters each). It does NOT sanitize: every
+     * call site sanitizes each key and value right after, with sanitize_title() for keys
+     * and sanitize_attribute_value() for values.
      *
-     * @param mixed $value Raw key or value.
-     * @return string
+     * @param mixed $raw       Unslashed JSON string (optionally URL-encoded) or array.
+     * @param bool  $urldecode Also URL-decode keys and values (the chained AJAX request sends them encoded).
+     * @return array<string,string>
      */
-    private static function clean_attribute_text($value) {
-        if (!is_scalar($value)) {
-            return '';
-        }
-        $value = wp_check_invalid_utf8((string) $value);
-        $value = wp_strip_all_tags($value, true);
-        $value = preg_replace('/[\x00-\x1F\x7F]/u', '', $value);
-        return substr(trim((string) $value), 0, 200);
-    }
-
-    /**
-     * Decode and sanitize a posted gift-attributes payload.
-     *
-     * @param mixed $raw         JSON string (optionally URL-encoded), or an array. Already unslashed.
-     * @param bool  $urldecode   Also URL-decode keys and values (the chained AJAX request sends them encoded).
-     * @return array<string,string> attribute key => value, each cleaned with clean_attribute_text().
-     */
-    private static function sanitize_gift_attributes($raw, $urldecode = false) {
+    private static function decode_attribute_payload($raw, $urldecode = false) {
         $decoded = array();
         if (is_array($raw)) {
             $decoded = $raw;
         } elseif (is_string($raw) && '' !== $raw) {
             $raw     = substr($raw, 0, 10000);
-            $decoded = json_decode($raw, true);
+            $decoded = json_decode($raw, true, 4);
             if (!is_array($decoded) && $raw !== urldecode($raw)) {
-                $decoded = json_decode(urldecode($raw), true);
+                $decoded = json_decode(urldecode($raw), true, 4);
             }
             if (!is_array($decoded)) {
                 $decoded = array();
             }
         }
-
-        $clean = array();
+        $pairs = array();
         foreach ($decoded as $key => $value) {
-            if (count($clean) >= 50 || !is_scalar($value)) {
+            if (count($pairs) >= 50) {
+                break;
+            }
+            if (!is_scalar($value)) {
                 continue;
             }
-            $key   = self::clean_attribute_text($urldecode ? urldecode((string) $key) : $key);
-            $value = self::clean_attribute_text($urldecode ? urldecode((string) $value) : $value);
-            if ('' === $key) {
-                continue;
+            $key   = (string) $key;
+            $value = (string) $value;
+            if ($urldecode) {
+                $key   = urldecode($key);
+                $value = urldecode($value);
             }
-            $clean[$key] = $value;
+            $pairs[mb_substr($key, 0, 200)] = mb_substr($value, 0, 200);
         }
-        return $clean;
+        return $pairs;
+    }
+
+    /**
+     * Sanitize one attribute value the way WooCommerce does in its add-to-cart handler:
+     * a global (taxonomy, "pa_") attribute value is a term slug, so sanitize_title() (keeps
+     * non-Latin slugs URL-encoded, e.g. "100-%d7%92%d7%a8%d7%9d"); a custom attribute value
+     * is free text, so sanitize_text_field().
+     *
+     * @param string $key   Attribute key, already sanitized with sanitize_title().
+     * @param string $value Raw value.
+     * @return string
+     */
+    private static function sanitize_attribute_value($key, $value) {
+        if (preg_match('/^(attribute_)?pa_/', $key)) {
+            return sanitize_title(wp_strip_all_tags($value));
+        }
+        return sanitize_text_field($value);
     }
 
     /**
@@ -148,7 +153,7 @@ class INCV_Product_Gifts_V2 {
      * then validates the values against the product's terms/options in add_to_cart().
      *
      * @param array $variation_attributes From WC_Product_Variation::get_variation_attributes().
-     * @param array $picked               Output of sanitize_gift_attributes().
+     * @param array $picked               Shopper-picked attributes, each key and value already sanitized.
      * @param bool  $only_empty           Only fill attributes the variation leaves open ("any").
      * @return array
      */
@@ -219,10 +224,20 @@ class INCV_Product_Gifts_V2 {
             if (!is_array($entry) || count($gifts) >= 50) {
                 continue;
             }
+            // Each attribute key and value is sanitized right here.
+            $attributes = array();
+            if (isset($entry['attributes'])) {
+                foreach (self::decode_attribute_payload($entry['attributes']) as $attr_key => $attr_value) {
+                    $attr_key = sanitize_title($attr_key); // WooCommerce attribute key form (attribute_pa_color); keeps non-Latin slugs.
+                    if ('' !== $attr_key) {
+                        $attributes[$attr_key] = self::sanitize_attribute_value($attr_key, $attr_value);
+                    }
+                }
+            }
             $gifts[] = array(
                 'product_id'   => isset($entry['product_id']) && is_scalar($entry['product_id']) ? absint($entry['product_id']) : 0,
                 'variation_id' => isset($entry['variation_id']) && is_scalar($entry['variation_id']) ? absint($entry['variation_id']) : 0,
-                'attributes'   => isset($entry['attributes']) ? self::sanitize_gift_attributes($entry['attributes']) : array(),
+                'attributes'   => $attributes,
             );
         }
         // phpcs:enable WordPress.Security.NonceVerification.Missing
@@ -943,74 +958,89 @@ class INCV_Product_Gifts_V2 {
         $enabled = isset($_POST['incv_gift_enabled']) ? '1' : '0';
         update_post_meta($post_id, '_incv_gift_enabled', $enabled);
 
-        $gift_type = isset($_POST['incv_gift_type']) ? sanitize_text_field(wp_unslash($_POST['incv_gift_type'])) : 'free';
+        $gift_type = isset($_POST['incv_gift_type']) ? sanitize_key(wp_unslash($_POST['incv_gift_type'])) : 'free';
+        if (!in_array($gift_type, array('free', 'discount', 'fixed_discount'), true)) {
+            $gift_type = 'free';
+        }
         update_post_meta($post_id, '_incv_gift_type', $gift_type);
 
-        $gift_discount = isset($_POST['incv_gift_discount']) ? floatval($_POST['incv_gift_discount']) : 0;
+        $gift_discount = isset($_POST['incv_gift_discount']) ? max(0, floatval(wp_unslash($_POST['incv_gift_discount']))) : 0;
+        if ('discount' === $gift_type) {
+            $gift_discount = min(100, $gift_discount);
+        }
         update_post_meta($post_id, '_incv_gift_discount', $gift_discount);
 
         // Gift mode (product_page or cart_based)
-        $gift_mode = isset($_POST['incv_gift_mode']) ? sanitize_text_field(wp_unslash($_POST['incv_gift_mode'])) : 'product_page';
+        $gift_mode = isset($_POST['incv_gift_mode']) ? sanitize_key(wp_unslash($_POST['incv_gift_mode'])) : 'product_page';
+        if (!in_array($gift_mode, array('product_page', 'cart_based'), true)) {
+            $gift_mode = 'product_page';
+        }
         update_post_meta($post_id, '_incv_gift_mode', $gift_mode);
 
         // Cart gift notice
-        $cart_gift_notice = isset($_POST['incv_cart_gift_notice']) ? sanitize_text_field(wp_unslash($_POST['incv_cart_gift_notice'])) : '';
+        $cart_gift_notice = isset($_POST['incv_cart_gift_notice']) ? mb_substr(sanitize_text_field(wp_unslash($_POST['incv_cart_gift_notice'])), 0, 500) : '';
         update_post_meta($post_id, '_incv_cart_gift_notice', $cart_gift_notice);
 
         // Gift source (specific or category)
-        $gift_source = isset($_POST['incv_gift_source']) ? sanitize_text_field(wp_unslash($_POST['incv_gift_source'])) : 'specific';
+        $gift_source = isset($_POST['incv_gift_source']) ? sanitize_key(wp_unslash($_POST['incv_gift_source'])) : 'specific';
+        if (!in_array($gift_source, array('specific', 'category'), true)) {
+            $gift_source = 'specific';
+        }
         update_post_meta($post_id, '_incv_gift_source', $gift_source);
 
         $gift_products = isset($_POST['incv_gift_products']) && is_array($_POST['incv_gift_products'])
-            ? array_map('intval', $_POST['incv_gift_products'])
+            ? INCV_Helpers::clean_list(map_deep(wp_unslash($_POST['incv_gift_products']), 'absint'))
             : array();
         update_post_meta($post_id, '_incv_gift_products', $gift_products);
 
         // Gift categories
         $gift_categories = isset($_POST['incv_gift_categories']) && is_array($_POST['incv_gift_categories'])
-            ? array_map('intval', $_POST['incv_gift_categories'])
+            ? INCV_Helpers::clean_list(map_deep(wp_unslash($_POST['incv_gift_categories']), 'absint'))
             : array();
         update_post_meta($post_id, '_incv_gift_categories', $gift_categories);
 
         // Gift exclusions
         $gift_excluded_categories = isset($_POST['incv_gift_excluded_categories']) && is_array($_POST['incv_gift_excluded_categories'])
-            ? array_map('intval', $_POST['incv_gift_excluded_categories'])
+            ? INCV_Helpers::clean_list(map_deep(wp_unslash($_POST['incv_gift_excluded_categories']), 'absint'))
             : array();
         update_post_meta($post_id, '_incv_gift_excluded_categories', $gift_excluded_categories);
 
         $gift_excluded_tags = isset($_POST['incv_gift_excluded_tags']) && is_array($_POST['incv_gift_excluded_tags'])
-            ? array_map('intval', $_POST['incv_gift_excluded_tags'])
+            ? INCV_Helpers::clean_list(map_deep(wp_unslash($_POST['incv_gift_excluded_tags']), 'absint'))
             : array();
         update_post_meta($post_id, '_incv_gift_excluded_tags', $gift_excluded_tags);
 
         $gift_excluded_products = isset($_POST['incv_gift_excluded_products']) && is_array($_POST['incv_gift_excluded_products'])
-            ? array_map('intval', $_POST['incv_gift_excluded_products'])
+            ? INCV_Helpers::clean_list(map_deep(wp_unslash($_POST['incv_gift_excluded_products']), 'absint'))
             : array();
         update_post_meta($post_id, '_incv_gift_excluded_products', $gift_excluded_products);
 
         // Gift attribute filter
-        $gift_attribute_slug = isset($_POST['incv_gift_attribute_slug']) ? sanitize_text_field(wp_unslash($_POST['incv_gift_attribute_slug'])) : '';
+        $gift_attribute_slug = isset($_POST['incv_gift_attribute_slug']) ? wc_sanitize_taxonomy_name(sanitize_text_field(wp_unslash($_POST['incv_gift_attribute_slug']))) : '';
         update_post_meta($post_id, '_incv_gift_attribute_slug', $gift_attribute_slug);
 
         $gift_attribute_values = isset($_POST['incv_gift_attribute_values']) && is_array($_POST['incv_gift_attribute_values'])
-            ? array_map('intval', $_POST['incv_gift_attribute_values'])
+            ? INCV_Helpers::clean_list(map_deep(wp_unslash($_POST['incv_gift_attribute_values']), 'absint'))
             : array();
         update_post_meta($post_id, '_incv_gift_attribute_values', $gift_attribute_values);
 
-        $gift_selection_type = isset($_POST['incv_gift_selection_type']) ? sanitize_text_field(wp_unslash($_POST['incv_gift_selection_type'])) : 'single';
+        $gift_selection_type = isset($_POST['incv_gift_selection_type']) ? sanitize_key(wp_unslash($_POST['incv_gift_selection_type'])) : 'single';
+        if (!in_array($gift_selection_type, array('single', 'multiple'), true)) {
+            $gift_selection_type = 'single';
+        }
         update_post_meta($post_id, '_incv_gift_selection_type', $gift_selection_type);
 
-        $allow_quantity = isset($_POST['incv_gift_allow_quantity']) && $_POST['incv_gift_allow_quantity'] === 'yes' ? 'yes' : 'no';
+        $allow_quantity = isset($_POST['incv_gift_allow_quantity']) && 'yes' === sanitize_key(wp_unslash($_POST['incv_gift_allow_quantity'])) ? 'yes' : 'no';
         update_post_meta($post_id, '_incv_gift_allow_quantity', $allow_quantity);
 
-        $max_quantity = isset($_POST['incv_gift_max_quantity']) ? intval($_POST['incv_gift_max_quantity']) : 5;
+        $max_quantity = isset($_POST['incv_gift_max_quantity']) ? max(1, min(1000, absint($_POST['incv_gift_max_quantity']))) : 5;
         update_post_meta($post_id, '_incv_gift_max_quantity', $max_quantity);
 
         $limit_variations = isset($_POST['incv_gift_limit_variations']) ? '1' : '0';
         update_post_meta($post_id, '_incv_gift_limit_variations', $limit_variations);
 
         $allowed_variations = isset($_POST['incv_allowed_variations']) && is_array($_POST['incv_allowed_variations'])
-            ? array_map('intval', $_POST['incv_allowed_variations'])
+            ? INCV_Helpers::clean_list(map_deep(wp_unslash($_POST['incv_allowed_variations']), 'absint'))
             : array();
         update_post_meta($post_id, '_incv_gift_allowed_variations', $allowed_variations);
     }
@@ -2680,8 +2710,18 @@ class INCV_Product_Gifts_V2 {
         if (defined('DOING_AJAX') && DOING_AJAX && WC()->session) {
             $gift_product   = isset($_POST['incv_selected_gift_product']) ? absint($_POST['incv_selected_gift_product']) : 0;
             $gift_variation = isset($_POST['incv_selected_gift_variation']) ? absint($_POST['incv_selected_gift_variation']) : 0;
-            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- JSON; decoded and sanitized key by key by sanitize_gift_attributes() on the same line.
-            $gift_attributes = isset($_POST['incv_selected_gift_attributes']) ? self::sanitize_gift_attributes(wp_unslash($_POST['incv_selected_gift_attributes'])) : array();
+            // Attributes JSON: unslashed, decoded, then every key and value sanitized in the loop below.
+            $gift_attributes = array();
+            if (isset($_POST['incv_selected_gift_attributes'])) {
+                // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- JSON or array; each key and value is sanitized in the loop below.
+                $raw_attributes = wp_unslash($_POST['incv_selected_gift_attributes']);
+                foreach (self::decode_attribute_payload($raw_attributes) as $attr_key => $attr_value) {
+                    $attr_key = sanitize_title($attr_key); // WooCommerce attribute key form (attribute_pa_color); keeps non-Latin slugs.
+                    if ('' !== $attr_key) {
+                        $gift_attributes[$attr_key] = self::sanitize_attribute_value($attr_key, $attr_value);
+                    }
+                }
+            }
 
             if ($gift_product) {
                 self::debug_log('INCV Gift: AJAX gift data captured - Product: ' . $gift_product . ', Variation: ' . $gift_variation);
@@ -2843,8 +2883,17 @@ class INCV_Product_Gifts_V2 {
             // Sanitized on receipt: IDs through absint(), the attributes JSON decoded and cleaned key by key.
             $selected_gift = isset($_POST['incv_selected_gift_product']) ? absint($_POST['incv_selected_gift_product']) : 0;
             $selected_variation = isset($_POST['incv_selected_gift_variation']) ? absint($_POST['incv_selected_gift_variation']) : 0;
-            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- JSON; decoded and sanitized key by key by sanitize_gift_attributes() on the same line.
-            $selected_attributes = isset($_POST['incv_selected_gift_attributes']) ? self::sanitize_gift_attributes(wp_unslash($_POST['incv_selected_gift_attributes'])) : array();
+            $selected_attributes = array();
+            if (isset($_POST['incv_selected_gift_attributes'])) {
+                // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- JSON or array; each key and value is sanitized in the loop below.
+                $raw_attributes = wp_unslash($_POST['incv_selected_gift_attributes']);
+                foreach (self::decode_attribute_payload($raw_attributes) as $attr_key => $attr_value) {
+                    $attr_key = sanitize_title($attr_key); // WooCommerce attribute key form (attribute_pa_color); keeps non-Latin slugs.
+                    if ('' !== $attr_key) {
+                        $selected_attributes[$attr_key] = self::sanitize_attribute_value($attr_key, $attr_value);
+                    }
+                }
+            }
 
             self::debug_log('INCV Gift: Single selection - product: ' . $selected_gift . ', variation: ' . $selected_variation);
             self::debug_log('INCV Gift: Sanitized attributes: ' . wp_json_encode($selected_attributes));
@@ -3175,14 +3224,21 @@ class INCV_Product_Gifts_V2 {
 
             // Attributes JSON (URL-encoded keys/values): decoded and cleaned key by key right away.
             $gift_attributes = array();
+            $raw_attributes  = '';
             if (!empty($_POST['gift_attributes'])) {
-                // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- JSON; decoded and sanitized key by key by sanitize_gift_attributes() on the same line.
-                $gift_attributes = self::sanitize_gift_attributes(wp_unslash($_POST['gift_attributes']), true);
+                // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- JSON; each key and value is sanitized in the loop below.
+                $raw_attributes = wp_unslash($_POST['gift_attributes']);
             } elseif (!empty($_POST['incv_selected_gift_attributes'])) {
                 // Fallback to the standard field name used elsewhere if the dedicated one is missing.
-                // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- JSON; decoded and sanitized key by key by sanitize_gift_attributes() on the same line.
-                $gift_attributes = self::sanitize_gift_attributes(wp_unslash($_POST['incv_selected_gift_attributes']), true);
+                // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- JSON; each key and value is sanitized in the loop below.
+                $raw_attributes = wp_unslash($_POST['incv_selected_gift_attributes']);
                 $log('INCV Gift AJAX: gift_attributes missing, using incv_selected_gift_attributes fallback');
+            }
+            foreach (self::decode_attribute_payload($raw_attributes, true) as $attr_key => $attr_value) {
+                $attr_key = sanitize_title($attr_key); // WooCommerce attribute key form (attribute_pa_color); keeps non-Latin slugs.
+                if ('' !== $attr_key) {
+                    $gift_attributes[$attr_key] = self::sanitize_attribute_value($attr_key, $attr_value);
+                }
             }
 
             $quantity = isset($_POST['quantity']) ? max(1, min(100, absint($_POST['quantity']))) : 1;
@@ -5089,14 +5145,21 @@ class INCV_Product_Gifts_V2 {
         // Attributes the client picked (visible dropdowns + pre-selected from
         // the rule). Keys are full WC attribute keys, e.g. attribute_pa_weight.
         //
-        // Sanitized on receipt with clean_attribute_text() (tags, control characters and
-        // invalid UTF-8 removed). sanitize_text_field() is not used because it deletes "%XX"
-        // sequences, and Hebrew taxonomy slugs are stored URL-encoded ("100-%d7%92%d7%a8%d7%9d").
-        // Each value is then matched against the product's own attribute options below.
+        // Sanitized on receipt, key and value, in the loop below: keys with sanitize_title(),
+        // global-attribute values (term slugs, which WooCommerce stores URL-encoded for Hebrew,
+        // e.g. "100-%d7%92%d7%a8%d7%9d") with sanitize_title(), custom values with
+        // sanitize_text_field(). Each value is then matched against the product's own options below.
         $client_attrs = array();
         if (isset($_POST['attributes']) && is_array($_POST['attributes'])) {
-            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Array; every key and value is sanitized by sanitize_gift_attributes() on the same line.
-            $client_attrs = array_filter(self::sanitize_gift_attributes(wp_unslash($_POST['attributes'])), 'strlen');
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Array; each key and value is sanitized in the loop below.
+            $raw_attributes = wp_unslash($_POST['attributes']);
+            foreach (self::decode_attribute_payload($raw_attributes) as $attr_key => $attr_value) {
+                $attr_key = sanitize_title($attr_key); // WooCommerce attribute key form (attribute_pa_color); keeps non-Latin slugs.
+                if ('' !== $attr_key) {
+                    $client_attrs[$attr_key] = self::sanitize_attribute_value($attr_key, $attr_value);
+                }
+            }
+            $client_attrs = array_filter($client_attrs, 'strlen');
         }
 
         if (!$product_id) {

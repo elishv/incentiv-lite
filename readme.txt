@@ -5,7 +5,7 @@ Tags: discounts, quantity discounts, gifts, promotions
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.2.1
+Stable tag: 2.2.2
 WC requires at least: 4.0
 WC tested up to: 11.2
 License: GPLv2 or later
@@ -94,6 +94,12 @@ Incentiv does not contact any external service.
 
 == Changelog ==
 
+= 2.2.2 =
+* Security: every JSON payload sent to the admin (gift rules, gift design, flows) is unslashed, decoded, checked to be an array and sanitized key by key and value by value, then validated against an allowed schema (known keys only, cast types, allowed options).
+* Security: flow builder steps are validated per step type; list values are re-indexed so no request-supplied keys are stored in rules.
+* Security: gift attribute keys and values are sanitized where they are received (sanitize_title() for keys and term slugs, sanitize_text_field() for custom values).
+* Security: discount rule, settings and product gift forms validate every option against its allowed values and re-index ID lists.
+
 = 2.2.1 =
 * Security: every value posted by the gift picker (gift product, variation and attributes JSON) is sanitized as soon as it is received, before it is logged or added to the cart. Attribute keys are matched against the product's own attributes.
 * Security: a gift is only added when it is one of the gifts the product offers, and the product itself is in the cart.
@@ -149,6 +155,9 @@ Incentiv does not contact any external service.
 * Initial release: quantity discounts, flexible product selection, custom messages, debug mode.
 
 == Upgrade Notice ==
+
+= 2.2.2 =
+Security hardening from the WordPress.org review: request data is sanitized and validated against a schema everywhere. No settings change.
 
 = 2.2.1 =
 Security hardening from the WordPress.org review: input sanitizing, nonces and capability checks. No settings change.
