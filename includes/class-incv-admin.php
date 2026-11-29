@@ -144,74 +144,97 @@ class INCV_Admin {
     }
 
     /**
+     * Read a list field (array from a multi-select or a comma-separated string) and
+     * return it re-indexed, so no request-supplied keys are kept.
+     *
+     * @param array  $input Pre-sanitized input (INCV_Helpers::sanitize_request_tree()).
+     * @param string $key   Field name.
+     * @param string $type  ids (positive integers), slugs (category slugs, or IDs) or texts.
+     * @return array
+     */
+    private static function posted_list($input, $key, $type) {
+        if (!is_array($input) || empty($input[$key])) {
+            return array();
+        }
+        $values = is_array($input[$key]) ? $input[$key] : explode(',', is_scalar($input[$key]) ? (string) $input[$key] : '');
+        $out    = array();
+        foreach (array_slice(array_values($values), 0, 1000) as $value) {
+            if (!is_scalar($value) || '' === trim((string) $value)) {
+                continue;
+            }
+            switch ($type) {
+                case 'ids':
+                    $value = absint($value);
+                    break;
+                case 'slugs':
+                    $value = is_numeric($value) ? absint($value) : sanitize_title((string) $value);
+                    break;
+                default:
+                    $value = mb_substr(sanitize_text_field((string) $value), 0, 200);
+            }
+            if ($value) {
+                $out[] = $value;
+            }
+        }
+        return array_values(array_unique($out));
+    }
+
+    /**
      * Sanitize settings
      */
     public function sanitize_settings($input) {
+        // Keys and values sanitized recursively first, then each known field validated.
+        $input     = INCV_Helpers::sanitize_request_tree(is_array($input) ? $input : array());
         $sanitized = array();
+        $text = function ($key) use ($input) {
+            return isset($input[$key]) && is_scalar($input[$key]) ? sanitize_text_field((string) $input[$key]) : '';
+        };
+        $enum = function ($key, array $allowed, $default) use ($input) {
+            $value = isset($input[$key]) && is_scalar($input[$key]) ? (string) $input[$key] : '';
+            return in_array($value, $allowed, true) ? $value : $default;
+        };
 
         // Basic settings
         $sanitized['enabled'] = isset($input['enabled']) ? 'yes' : 'no';
-        $sanitized['selection_method'] = isset($input['selection_method']) ? sanitize_text_field($input['selection_method']) : 'all';
-        $sanitized['apply_to'] = isset($input['apply_to']) ? sanitize_text_field($input['apply_to']) : 'cheapest';
-        $sanitized['discount_mode'] = isset($input['discount_mode']) ? sanitize_text_field($input['discount_mode']) : 'quantity';
+        $sanitized['selection_method'] = $enum('selection_method', array('all', 'category', 'product_ids', 'attribute'), 'all');
+        $sanitized['apply_to'] = $enum('apply_to', array('cheapest', 'expensive', 'most_expensive', 'all'), 'cheapest');
+        $sanitized['discount_mode'] = $enum('discount_mode', array('quantity', 'global'), 'quantity');
 
-        // Categories
-        $sanitized['included_categories'] = isset($input['included_categories']) && is_array($input['included_categories'])
-            ? array_map('sanitize_text_field', $input['included_categories'])
-            : array();
-        $sanitized['excluded_categories'] = isset($input['excluded_categories']) && is_array($input['excluded_categories'])
-            ? array_map('sanitize_text_field', $input['excluded_categories'])
-            : array();
-
-        // Products
-        $sanitized['included_products'] = array();
-        if (!empty($input['included_products'])) {
-            $products = explode(',', $input['included_products']);
-            $sanitized['included_products'] = array_map('intval', array_filter($products));
-        }
-
-        $sanitized['excluded_products'] = array();
-        if (!empty($input['excluded_products'])) {
-            $products = explode(',', $input['excluded_products']);
-            $sanitized['excluded_products'] = array_map('intval', array_filter($products));
-        }
-
-        // Attributes
-        $sanitized['attribute_slug'] = isset($input['attribute_slug']) ? sanitize_text_field($input['attribute_slug']) : '';
-        $sanitized['attribute_values'] = array();
-        if (!empty($input['attribute_values'])) {
-            $values = explode(',', $input['attribute_values']);
-            $sanitized['attribute_values'] = array_map('sanitize_text_field', array_filter($values));
-        }
-
-        $sanitized['attribute_excluded_values'] = array();
-        if (!empty($input['attribute_excluded_values'])) {
-            $values = explode(',', $input['attribute_excluded_values']);
-            $sanitized['attribute_excluded_values'] = array_map('sanitize_text_field', array_filter($values));
-        }
+        // Categories, products, attributes (lists are re-indexed)
+        $sanitized['included_categories'] = self::posted_list($input, 'included_categories', 'slugs');
+        $sanitized['excluded_categories'] = self::posted_list($input, 'excluded_categories', 'slugs');
+        $sanitized['included_products'] = self::posted_list($input, 'included_products', 'ids');
+        $sanitized['excluded_products'] = self::posted_list($input, 'excluded_products', 'ids');
+        $attribute_slug = $text('attribute_slug');
+        $sanitized['attribute_slug'] = '' !== $attribute_slug && function_exists('wc_sanitize_taxonomy_name') ? wc_sanitize_taxonomy_name($attribute_slug) : sanitize_key($attribute_slug);
+        $sanitized['attribute_values'] = self::posted_list($input, 'attribute_values', 'texts');
+        $sanitized['attribute_excluded_values'] = self::posted_list($input, 'attribute_excluded_values', 'texts');
 
         // Discount rules
         $sanitized['discount_rules'] = array();
         if (isset($input['discount_rules']) && is_array($input['discount_rules'])) {
-            foreach ($input['discount_rules'] as $rule) {
-                if (!empty($rule['quantity']) && isset($rule['discount'])) {
-                    $sanitized['discount_rules'][] = array(
-                        'quantity' => intval($rule['quantity']),
-                        'discount' => floatval($rule['discount']),
-                        'type' => sanitize_text_field($rule['type'])
-                    );
+            foreach (array_slice(array_values($input['discount_rules']), 0, 100) as $rule) {
+                if (!is_array($rule) || empty($rule['quantity']) || !isset($rule['discount']) || !is_numeric($rule['quantity']) || !is_numeric($rule['discount'])) {
+                    continue;
                 }
+                $type = isset($rule['type']) && 'fixed' === $rule['type'] ? 'fixed' : 'percentage';
+                $sanitized['discount_rules'][] = array(
+                    'quantity' => max(1, min(100000, intval($rule['quantity']))),
+                    'discount' => max(0, min('percentage' === $type ? 100 : 100000000, floatval($rule['discount']))),
+                    'type' => $type,
+                );
             }
         }
 
         // Notice settings
         $sanitized['notice_enabled'] = isset($input['notice_enabled']) ? 'yes' : 'no';
-        $sanitized['notice_title'] = sanitize_text_field($input['notice_title']);
-        $sanitized['notice_content'] = wp_kses_post($input['notice_content']);
-        $sanitized['notice_color'] = sanitize_hex_color($input['notice_color']);
+        $sanitized['notice_title'] = mb_substr($text('notice_title'), 0, 200);
+        $sanitized['notice_content'] = isset($input['notice_content']) && is_scalar($input['notice_content']) ? wp_kses_post((string) $input['notice_content']) : '';
+        $notice_color = isset($input['notice_color']) && is_scalar($input['notice_color']) ? sanitize_hex_color((string) $input['notice_color']) : '';
+        $sanitized['notice_color'] = $notice_color ? $notice_color : '#4CAF50';
 
         // Display settings
-        $sanitized['discount_label'] = sanitize_text_field($input['discount_label']);
+        $sanitized['discount_label'] = mb_substr($text('discount_label'), 0, 200);
         $sanitized['show_in_mini_cart'] = isset($input['show_in_mini_cart']) ? 'yes' : 'no';
 
         // Debug
@@ -286,8 +309,10 @@ class INCV_Admin {
 
         // Handle save (publish)
         if (isset($_POST['incv_save_rule_set']) && check_admin_referer('incv_save_rule_set')) {
-            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Unslashed here; every field is sanitized one by one in sanitize_rule_set().
-            $rule_set_data = $this->sanitize_rule_set(wp_unslash($_POST));
+            // Every posted key and value is sanitized (sanitize_request_tree: sanitize_key / wp_kses_post),
+            // then sanitize_rule_set() keeps only the known fields, casts types and checks enums.
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Sanitized recursively by sanitize_request_tree() on this line, then validated field by field.
+            $rule_set_data = $this->sanitize_rule_set(INCV_Helpers::sanitize_request_tree(wp_unslash($_POST)));
             $rule_set_data['status'] = 'active'; // publishing clears any draft flag
             INCV_Discount_Rules::save_rule_set($rule_set_data);
 
@@ -333,8 +358,8 @@ class INCV_Admin {
             wp_send_json_error(array('message' => 'forbidden'), 403);
         }
 
-        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Unslashed here; every field is sanitized one by one in sanitize_rule_set().
-        $data = $this->sanitize_rule_set(wp_unslash($_POST));
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Sanitized recursively by sanitize_request_tree() on this line, then validated field by field.
+        $data = $this->sanitize_rule_set(INCV_Helpers::sanitize_request_tree(wp_unslash($_POST)));
         $data['enabled'] = 'no';       // a draft is never live
         $data['status']  = 'draft';
 
@@ -624,95 +649,85 @@ class INCV_Admin {
      * Sanitize rule set data
      */
     private function sanitize_rule_set($input) {
+        $input     = is_array($input) ? $input : array();
         $sanitized = array();
 
-        $sanitized['id'] = isset($input['rule_set_id']) ? sanitize_text_field($input['rule_set_id']) : '';
-        $sanitized['name'] = isset($input['rule_name']) ? sanitize_text_field($input['rule_name']) : '';
-        $sanitized['cart_label'] = isset($input['cart_label']) ? sanitize_text_field($input['cart_label']) : '';
+        // Small typed readers. Each one validates the value it returns.
+        $text = function ($key, $default = '') use ($input) {
+            return isset($input[$key]) && is_scalar($input[$key]) ? sanitize_text_field((string) $input[$key]) : $default;
+        };
+        $enum = function ($key, array $allowed, $default) use ($input) {
+            $value = isset($input[$key]) && is_scalar($input[$key]) ? (string) $input[$key] : '';
+            return in_array($value, $allowed, true) ? $value : $default;
+        };
+        $color = function ($key, $default) use ($input) {
+            $value = isset($input[$key]) && is_scalar($input[$key]) ? sanitize_hex_color((string) $input[$key]) : '';
+            return $value ? $value : $default;
+        };
+        $ids = function ($key) use ($input) {
+            return self::posted_list($input, $key, 'ids');
+        };
+        $slugs = function ($key) use ($input) {
+            return self::posted_list($input, $key, 'slugs');
+        };
+        $texts = function ($key) use ($input) {
+            return self::posted_list($input, $key, 'texts');
+        };
+        $number = function ($key, $min, $max) use ($input) {
+            if (!isset($input[$key]) || !is_scalar($input[$key]) || '' === (string) $input[$key] || !is_numeric($input[$key])) {
+                return '';
+            }
+            return max($min, min($max, floatval($input[$key])));
+        };
+
+        $rule_id = $text('rule_set_id');
+        $sanitized['id'] = preg_match('/^[A-Za-z0-9_\-]{1,100}$/', $rule_id) ? $rule_id : '';
+        $sanitized['name'] = mb_substr($text('rule_name'), 0, 200);
+        $sanitized['cart_label'] = mb_substr($text('cart_label'), 0, 200);
         $sanitized['enabled'] = isset($input['enabled']) ? 'yes' : 'no';
-        $sanitized['selection_method'] = isset($input['selection_method']) ? sanitize_text_field($input['selection_method']) : 'all';
-        $sanitized['apply_to'] = isset($input['apply_to']) ? sanitize_text_field($input['apply_to']) : 'cheapest';
-        $sanitized['discount_mode'] = isset($input['discount_mode']) ? sanitize_text_field($input['discount_mode']) : 'quantity';
+        $sanitized['selection_method'] = $enum('selection_method', array('all', 'category', 'product_ids', 'attribute'), 'all');
+        $sanitized['apply_to'] = $enum('apply_to', array('cheapest', 'expensive', 'most_expensive', 'all'), 'cheapest');
+        $sanitized['discount_mode'] = $enum('discount_mode', array('quantity', 'global'), 'quantity');
 
         // Categories
-        $sanitized['included_categories'] = isset($input['included_categories']) && is_array($input['included_categories'])
-            ? array_map('sanitize_text_field', $input['included_categories'])
-            : array();
-        $sanitized['excluded_categories'] = isset($input['excluded_categories']) && is_array($input['excluded_categories'])
-            ? array_map('sanitize_text_field', $input['excluded_categories'])
-            : array();
+        $sanitized['included_categories'] = $slugs('included_categories');
+        $sanitized['excluded_categories'] = $slugs('excluded_categories');
 
         // Products (handle both array from Select2 and comma-separated string for backwards compatibility)
-        $sanitized['included_products'] = array();
-        if (!empty($input['included_products'])) {
-            if (is_array($input['included_products'])) {
-                $sanitized['included_products'] = array_map('intval', array_filter($input['included_products']));
-            } else {
-                $products = explode(',', $input['included_products']);
-                $sanitized['included_products'] = array_map('intval', array_filter($products));
-            }
-        }
+        $sanitized['included_products'] = $ids('included_products');
 
-        $sanitized['excluded_products'] = array();
-        if (!empty($input['excluded_products'])) {
-            if (is_array($input['excluded_products'])) {
-                $sanitized['excluded_products'] = array_map('intval', array_filter($input['excluded_products']));
-            } else {
-                $products = explode(',', $input['excluded_products']);
-                $sanitized['excluded_products'] = array_map('intval', array_filter($products));
-            }
-        }
+        $sanitized['excluded_products'] = $ids('excluded_products');
 
-        $sanitized['excluded_products_from_categories'] = array();
-        if (!empty($input['excluded_products_from_categories'])) {
-            if (is_array($input['excluded_products_from_categories'])) {
-                $sanitized['excluded_products_from_categories'] = array_map('intval', array_filter($input['excluded_products_from_categories']));
-            } else {
-                $products = explode(',', $input['excluded_products_from_categories']);
-                $sanitized['excluded_products_from_categories'] = array_map('intval', array_filter($products));
-            }
-        }
+        $sanitized['excluded_products_from_categories'] = $ids('excluded_products_from_categories');
 
         // Limit to specific variations from categories
         $sanitized['limit_to_variations'] = isset($input['limit_to_variations']) ? 'yes' : 'no';
 
-        $sanitized['included_variations_from_categories'] = array();
-        if (!empty($input['included_variations_from_categories'])) {
-            if (is_array($input['included_variations_from_categories'])) {
-                $sanitized['included_variations_from_categories'] = array_map('intval', array_filter($input['included_variations_from_categories']));
-            } else {
-                $products = explode(',', $input['included_variations_from_categories']);
-                $sanitized['included_variations_from_categories'] = array_map('intval', array_filter($products));
-            }
-        }
+        $sanitized['included_variations_from_categories'] = $ids('included_variations_from_categories');
 
         // Attributes
-        $sanitized['attribute_slug'] = isset($input['attribute_slug']) ? sanitize_text_field($input['attribute_slug']) : '';
-        $sanitized['attribute_values'] = array();
-        if (!empty($input['attribute_values'])) {
-            $values = explode(',', $input['attribute_values']);
-            $sanitized['attribute_values'] = array_map('sanitize_text_field', array_filter($values));
-        }
-
-        $sanitized['attribute_excluded_values'] = array();
-        if (!empty($input['attribute_excluded_values'])) {
-            $values = explode(',', $input['attribute_excluded_values']);
-            $sanitized['attribute_excluded_values'] = array_map('sanitize_text_field', array_filter($values));
-        }
+        $attribute_slug = $text('attribute_slug');
+        $sanitized['attribute_slug'] = '' !== $attribute_slug && function_exists('wc_sanitize_taxonomy_name') ? wc_sanitize_taxonomy_name($attribute_slug) : sanitize_key($attribute_slug);
+        $sanitized['attribute_values'] = $texts('attribute_values');
+        $sanitized['attribute_excluded_values'] = $texts('attribute_excluded_values');
 
         // Discount rules
         $sanitized['discount_rules'] = array();
         $is_global_mode = isset($input['discount_mode']) && $input['discount_mode'] === 'global';
         if (isset($input['discount_rules']) && is_array($input['discount_rules'])) {
-            foreach ($input['discount_rules'] as $rule) {
-                $has_discount = isset($rule['discount']) && $rule['discount'] !== '';
-                $has_quantity = !empty($rule['quantity']);
+            foreach (array_slice(array_values($input['discount_rules']), 0, 100) as $rule) {
+                if (!is_array($rule)) {
+                    continue;
+                }
+                $has_discount = isset($rule['discount']) && is_scalar($rule['discount']) && is_numeric($rule['discount']);
+                $has_quantity = !empty($rule['quantity']) && is_scalar($rule['quantity']) && is_numeric($rule['quantity']);
                 // In global mode, quantity defaults to 1 if not set
                 if ($has_discount && ($has_quantity || $is_global_mode)) {
+                    $type = isset($rule['type']) && 'fixed' === $rule['type'] ? 'fixed' : 'percentage';
                     $sanitized['discount_rules'][] = array(
-                        'quantity' => $has_quantity ? intval($rule['quantity']) : 1,
-                        'discount' => floatval($rule['discount']),
-                        'type' => sanitize_text_field($rule['type'])
+                        'quantity' => $has_quantity ? max(1, min(100000, intval($rule['quantity']))) : 1,
+                        'discount' => max(0, min('percentage' === $type ? 100 : 100000000, floatval($rule['discount']))),
+                        'type' => $type,
                     );
                 }
             }
@@ -720,112 +735,129 @@ class INCV_Admin {
 
         // GLOBAL gift exclusion list (plugin-wide). These products will
         // never be eligible as a gift, regardless of which rule matched.
-        $sanitized['global_gift_excluded_products'] = isset($input['global_gift_excluded_products']) && is_array($input['global_gift_excluded_products'])
-            ? array_values(array_filter(array_map('intval', $input['global_gift_excluded_products'])))
-            : array();
+        $sanitized['global_gift_excluded_products'] = $ids('global_gift_excluded_products');
 
         // Coupon settings
         $sanitized['coupon_required'] = isset($input['coupon_required']) ? 'yes' : 'no';
         $sanitized['required_coupon_codes'] = array();
         if (!empty($input['required_coupon_codes'])) {
-            if (is_array($input['required_coupon_codes'])) {
-                $sanitized['required_coupon_codes'] = array_map('sanitize_text_field', array_filter($input['required_coupon_codes']));
-            } else {
-                $codes = explode(',', $input['required_coupon_codes']);
-                $sanitized['required_coupon_codes'] = array_map('sanitize_text_field', array_map('trim', array_filter($codes)));
+            $codes = is_array($input['required_coupon_codes']) ? $input['required_coupon_codes'] : explode(',', is_scalar($input['required_coupon_codes']) ? (string) $input['required_coupon_codes'] : '');
+            foreach (array_filter($codes, 'is_scalar') as $code) {
+                $code = sanitize_text_field(trim((string) $code));
+                $code = function_exists('wc_format_coupon_code') ? wc_format_coupon_code($code) : strtolower($code);
+                if ('' !== $code) {
+                    $sanitized['required_coupon_codes'][] = $code;
+                }
             }
+            $sanitized['required_coupon_codes'] = array_values(array_unique($sanitized['required_coupon_codes']));
         }
         $sanitized['override_other_discounts'] = isset($input['override_other_discounts']) ? 'yes' : 'no';
 
         // Notice settings
         $sanitized['notice_enabled'] = isset($input['notice_enabled']) ? 'yes' : 'no';
-        $sanitized['notice_title'] = isset($input['notice_title']) ? sanitize_text_field($input['notice_title']) : '';
-        $sanitized['notice_content'] = isset($input['notice_content']) ? wp_kses_post($input['notice_content']) : '';
-        $sanitized['notice_color'] = isset($input['notice_color']) ? sanitize_hex_color($input['notice_color']) : '#4CAF50';
+        $sanitized['notice_title'] = mb_substr($text('notice_title'), 0, 200);
+        $sanitized['notice_content'] = isset($input['notice_content']) && is_scalar($input['notice_content']) ? wp_kses_post((string) $input['notice_content']) : '';
+        $sanitized['notice_color'] = $color('notice_color', '#4CAF50');
         $sanitized['show_in_mini_cart'] = isset($input['show_in_mini_cart']) ? 'yes' : 'no';
 
         // Custom messages
-        $sanitized['cart_message'] = isset($input['cart_message']) ? wp_kses_post($input['cart_message']) : '';
-        $sanitized['checkout_message'] = isset($input['checkout_message']) ? wp_kses_post($input['checkout_message']) : '';
+        $sanitized['cart_message'] = isset($input['cart_message']) && is_scalar($input['cart_message']) ? wp_kses_post((string) $input['cart_message']) : '';
+        $sanitized['checkout_message'] = isset($input['checkout_message']) && is_scalar($input['checkout_message']) ? wp_kses_post((string) $input['checkout_message']) : '';
 
         // Shipping method condition
-        $sanitized['shipping_method_condition'] = isset($input['shipping_method_condition']) ? sanitize_text_field($input['shipping_method_condition']) : '';
+        $shipping = $text('shipping_method_condition');
+        $sanitized['shipping_method_condition'] = preg_match('/^[A-Za-z0-9_\-:]{0,100}$/', $shipping) ? $shipping : '';
 
         // Cart total conditions
-        $sanitized['min_cart_total'] = isset($input['min_cart_total']) && $input['min_cart_total'] !== '' ? floatval($input['min_cart_total']) : '';
-        $sanitized['max_cart_total'] = isset($input['max_cart_total']) && $input['max_cart_total'] !== '' ? floatval($input['max_cart_total']) : '';
-        $sanitized['min_quantity_trigger'] = isset($input['min_quantity_trigger']) && $input['min_quantity_trigger'] !== '' ? intval($input['min_quantity_trigger']) : '';
+        $sanitized['min_cart_total'] = $number('min_cart_total', 0, 100000000);
+        $sanitized['max_cart_total'] = $number('max_cart_total', 0, 100000000);
+        $min_qty = $number('min_quantity_trigger', 0, 100000);
+        $sanitized['min_quantity_trigger'] = '' === $min_qty ? '' : intval($min_qty);
 
         // User role conditions
         $sanitized['allowed_user_roles'] = isset($input['allowed_user_roles']) && is_array($input['allowed_user_roles'])
-            ? array_map('sanitize_text_field', $input['allowed_user_roles'])
+            ? array_values(array_filter(array_map('sanitize_key', array_filter($input['allowed_user_roles'], 'is_scalar'))))
             : array();
 
         // Schedule with timezone
-        $sanitized['schedule_start'] = isset($input['schedule_start']) ? sanitize_text_field($input['schedule_start']) : '';
-        $sanitized['schedule_end'] = isset($input['schedule_end']) ? sanitize_text_field($input['schedule_end']) : '';
-        $sanitized['schedule_timezone'] = isset($input['schedule_timezone']) ? sanitize_text_field($input['schedule_timezone']) : wp_timezone_string();
+        foreach (array('schedule_start', 'schedule_end') as $date_key) {
+            $date = $text($date_key);
+            // datetime-local value: YYYY-MM-DDTHH:MM (seconds optional), or a date.
+            $sanitized[$date_key] = preg_match('/^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2})?)?$/', $date) ? $date : '';
+        }
+        $timezone = $text('schedule_timezone');
+        $sanitized['schedule_timezone'] = ('' !== $timezone && (in_array($timezone, timezone_identifiers_list(), true) || preg_match('/^(UTC)?[+-]\d{1,2}(:\d{2})?$/', $timezone)))
+            ? $timezone
+            : wp_timezone_string();
 
         // Usage limits
-        $sanitized['usage_limit_total'] = isset($input['usage_limit_total']) && $input['usage_limit_total'] !== '' ? intval($input['usage_limit_total']) : '';
-        $sanitized['usage_limit_per_user'] = isset($input['usage_limit_per_user']) && $input['usage_limit_per_user'] !== '' ? intval($input['usage_limit_per_user']) : '';
+        foreach (array('usage_limit_total', 'usage_limit_per_user') as $limit_key) {
+            $limit = $number($limit_key, 0, 100000000);
+            $sanitized[$limit_key] = '' === $limit ? '' : intval($limit);
+        }
 
         // Audience/segment fields are an add-on's (filter `incv_sanitize_rule_set`).
         // Stored values are kept as they are by INCV_Modules::finalize_rule_set().
 
         // ---- Discount allocation ---------------------------------------
-        $allocation = isset($input['discount_allocation']) ? sanitize_text_field($input['discount_allocation']) : '';
+        $allocation = $text('discount_allocation');
         $sanitized['discount_allocation'] = (class_exists('INCV_Discount_Allocator') && INCV_Discount_Allocator::is_valid_mode($allocation))
             ? $allocation
             : INCV_Discount_Allocator::DEFAULT_MODE;
 
         // ---- Margin guards & limits ------------------------------------
         foreach (array('max_discount_amount', 'max_discount_percent', 'budget_cap', 'margin_floor_percent') as $key) {
-            $sanitized[$key] = isset($input[$key]) && $input[$key] !== '' ? floatval($input[$key]) : '';
+            $sanitized[$key] = $number($key, 0, 100000000);
         }
 
         // Rule exclusion by other rules
-        $sanitized['excluded_by_rules'] = isset($input['excluded_by_rules']) && is_array($input['excluded_by_rules'])
-            ? array_map('sanitize_text_field', $input['excluded_by_rules'])
-            : array();
+        $sanitized['excluded_by_rules'] = array();
+        if (isset($input['excluded_by_rules']) && is_array($input['excluded_by_rules'])) {
+            foreach (array_filter($input['excluded_by_rules'], 'is_scalar') as $other_id) {
+                $other_id = sanitize_text_field((string) $other_id);
+                if (preg_match('/^[A-Za-z0-9_\-]{1,100}$/', $other_id)) {
+                    $sanitized['excluded_by_rules'][] = $other_id;
+                }
+            }
+        }
 
         // Discount badge settings
         $sanitized['badge_enabled'] = isset($input['badge_enabled']) ? 'yes' : 'no';
-        $sanitized['badge_text'] = isset($input['badge_text']) ? sanitize_text_field($input['badge_text']) : __( 'Promotion', 'incentiv' );
-        $sanitized['badge_bg_color'] = isset($input['badge_bg_color']) ? sanitize_hex_color($input['badge_bg_color']) : '#e53935';
-        $sanitized['badge_text_color'] = isset($input['badge_text_color']) ? sanitize_hex_color($input['badge_text_color']) : '#ffffff';
+        $sanitized['badge_text'] = mb_substr($text('badge_text', __( 'Promotion', 'incentiv' )), 0, 100);
+        $sanitized['badge_bg_color'] = $color('badge_bg_color', '#e53935');
+        $sanitized['badge_text_color'] = $color('badge_text_color', '#ffffff');
         $sanitized['badge_show_on_archive'] = isset($input['badge_show_on_archive']) ? 'yes' : 'no';
         $sanitized['badge_show_on_product'] = isset($input['badge_show_on_product']) ? 'yes' : 'no';
 
         // Sale price display settings
         $sanitized['show_sale_price'] = isset($input['show_sale_price']) ? 'yes' : 'no';
-        $sanitized['show_sale_price_on'] = isset($input['show_sale_price_on']) ? sanitize_text_field($input['show_sale_price_on']) : 'both';
-        $sanitized['sale_price_tier'] = isset($input['sale_price_tier']) ? sanitize_text_field($input['sale_price_tier']) : 'first';
+        $sanitized['show_sale_price_on'] = $enum('show_sale_price_on', array('both', 'product', 'archive'), 'both');
+        $sanitized['sale_price_tier'] = $enum('sale_price_tier', array('first', 'last'), 'first');
 
         // Cart display settings - controls whether discounted prices show in cart/mini-cart/checkout
         $sanitized['show_discount_in_cart'] = isset($input['show_discount_in_cart']) ? 'yes' : 'no';
 
         // Banner image settings
-        $sanitized['banner_image_id'] = isset($input['banner_image_id']) ? intval($input['banner_image_id']) : 0;
-        $sanitized['banner_image_url'] = isset($input['banner_image_url']) ? esc_url_raw($input['banner_image_url']) : '';
-        $sanitized['banner_link_url'] = isset($input['banner_link_url']) ? esc_url_raw($input['banner_link_url']) : '';
+        $sanitized['banner_image_id'] = isset($input['banner_image_id']) && is_scalar($input['banner_image_id']) ? absint($input['banner_image_id']) : 0;
+        $sanitized['banner_image_url'] = isset($input['banner_image_url']) && is_scalar($input['banner_image_url']) ? esc_url_raw((string) $input['banner_image_url']) : '';
+        $sanitized['banner_link_url'] = isset($input['banner_link_url']) && is_scalar($input['banner_link_url']) ? esc_url_raw((string) $input['banner_link_url']) : '';
 
         // Global notice settings
         $sanitized['global_notice_enabled'] = isset($input['global_notice_enabled']) ? 'yes' : 'no';
-        $sanitized['global_notice_text'] = isset($input['global_notice_text']) ? sanitize_text_field($input['global_notice_text']) : '';
-        $sanitized['global_notice_bg_color'] = isset($input['global_notice_bg_color']) ? sanitize_hex_color($input['global_notice_bg_color']) : '#2196F3';
-        $sanitized['global_notice_text_color'] = isset($input['global_notice_text_color']) ? sanitize_hex_color($input['global_notice_text_color']) : '#ffffff';
-        $sanitized['global_notice_position'] = isset($input['global_notice_position']) ? sanitize_text_field($input['global_notice_position']) : 'top';
-        $sanitized['global_notice_layout'] = isset($input['global_notice_layout']) ? sanitize_text_field($input['global_notice_layout']) : 'bar';
+        $sanitized['global_notice_text'] = mb_substr($text('global_notice_text'), 0, 1000);
+        $sanitized['global_notice_bg_color'] = $color('global_notice_bg_color', '#2196F3');
+        $sanitized['global_notice_text_color'] = $color('global_notice_text_color', '#ffffff');
+        $sanitized['global_notice_position'] = $enum('global_notice_position', array('top', 'bottom', 'below_header', 'above_footer', 'float_left', 'float_right'), 'top');
+        $sanitized['global_notice_layout'] = $enum('global_notice_layout', array('bar', 'slim', 'bold', 'gradient', 'marquee'), 'bar');
         $sanitized['global_notice_dismissible'] = isset($input['global_notice_dismissible']) ? 'yes' : 'no';
-        $sanitized['global_notice_dismiss_limit'] = isset($input['global_notice_dismiss_limit']) ? max(0, intval($input['global_notice_dismiss_limit'])) : 0;
-        $sanitized['global_notice_link_url'] = isset($input['global_notice_link_url']) ? esc_url_raw($input['global_notice_link_url']) : '';
-        $sanitized['global_notice_link_text'] = isset($input['global_notice_link_text']) ? sanitize_text_field($input['global_notice_link_text']) : '';
-        $sanitized['global_notice_pages'] = isset($input['global_notice_pages']) ? sanitize_text_field($input['global_notice_pages']) : 'all';
-        $sanitized['global_notice_icon'] = isset($input['global_notice_icon']) ? sanitize_text_field($input['global_notice_icon']) : '';
-        $sanitized['global_notice_rotate_speed'] = isset($input['global_notice_rotate_speed']) ? max(2, min(30, intval($input['global_notice_rotate_speed']))) : 5;
-        $sanitized['global_notice_marquee_direction'] = isset($input['global_notice_marquee_direction']) ? sanitize_text_field($input['global_notice_marquee_direction']) : 'rtl';
-        $sanitized['global_notice_mobile_position'] = isset($input['global_notice_mobile_position']) ? sanitize_text_field($input['global_notice_mobile_position']) : 'same';
+        $sanitized['global_notice_dismiss_limit'] = isset($input['global_notice_dismiss_limit']) && is_scalar($input['global_notice_dismiss_limit']) ? max(0, min(100, intval($input['global_notice_dismiss_limit']))) : 0;
+        $sanitized['global_notice_link_url'] = isset($input['global_notice_link_url']) && is_scalar($input['global_notice_link_url']) ? esc_url_raw((string) $input['global_notice_link_url']) : '';
+        $sanitized['global_notice_link_text'] = mb_substr($text('global_notice_link_text'), 0, 200);
+        $sanitized['global_notice_pages'] = $enum('global_notice_pages', array('all', 'shop_only', 'product_only', 'shop_and_product', 'homepage', 'not_checkout'), 'all');
+        $sanitized['global_notice_icon'] = mb_substr($text('global_notice_icon'), 0, 100);
+        $sanitized['global_notice_rotate_speed'] = isset($input['global_notice_rotate_speed']) && is_scalar($input['global_notice_rotate_speed']) ? max(2, min(30, intval($input['global_notice_rotate_speed']))) : 5;
+        $sanitized['global_notice_marquee_direction'] = $enum('global_notice_marquee_direction', array('rtl', 'ltr', 'alternate'), 'rtl');
+        $sanitized['global_notice_mobile_position'] = $enum('global_notice_mobile_position', array('same', 'top', 'bottom', 'below_header', 'hidden'), 'same');
 
         // Keep fields stored by add-ons, then let active add-ons sanitize theirs.
         return INCV_Modules::finalize_rule_set($sanitized, $input);

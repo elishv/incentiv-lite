@@ -142,11 +142,11 @@ class INCV_Ajax {
         }
 
         $product_ids = isset($_POST['product_ids']) && is_array($_POST['product_ids'])
-            ? array_map('intval', $_POST['product_ids'])
+            ? INCV_Helpers::clean_list(map_deep(wp_unslash($_POST['product_ids']), 'absint'))
             : array();
 
         $selected_variations = isset($_POST['selected_variations']) && is_array($_POST['selected_variations'])
-            ? array_map('intval', $_POST['selected_variations'])
+            ? INCV_Helpers::clean_list(map_deep(wp_unslash($_POST['selected_variations']), 'absint'))
             : array();
 
         if (empty($product_ids)) {
@@ -264,7 +264,7 @@ class INCV_Ajax {
             return;
         }
 
-        $product_ids = isset($_POST['product_ids']) ? array_map('intval', $_POST['product_ids']) : array();
+        $product_ids = isset($_POST['product_ids']) && is_array($_POST['product_ids']) ? INCV_Helpers::clean_list(map_deep(wp_unslash($_POST['product_ids']), 'absint')) : array();
 
         if (empty($product_ids)) {
             wp_send_json_error('No products specified');
@@ -338,7 +338,7 @@ class INCV_Ajax {
         }
 
         $category_slugs = isset($_POST['categories']) && is_array($_POST['categories'])
-            ? array_map('sanitize_text_field', wp_unslash($_POST['categories']))
+            ? INCV_Helpers::clean_list(map_deep(wp_unslash($_POST['categories']), 'sanitize_title'))
             : array();
 
         if (empty($category_slugs)) {

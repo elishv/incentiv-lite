@@ -101,58 +101,136 @@ class INCV_Flow_Builder {
     }
 
     /**
-     * Compile a node flow into real mechanics.
-     * Payload: name, nodes (JSON array of {type, cfg}).
-     */
-    /**
-     * Sanitize decoded flow nodes: each node keeps a sanitized type and a cfg array
-     * whose keys go through sanitize_key() and whose values are sanitized text
-     * (or arrays of sanitized text). Numbers are cast where they are read.
+     * Allowed node types and, per type, the allowed cfg keys with their value type.
+     * Matches the node editors in assets/flow-builder.js.
      *
-     * @param mixed $nodes Decoded JSON.
-     * @return array
+     * Value types: int, float, text, ids (list of positive integers), roles (list of
+     * existing role slugs), or an array of allowed values (enum).
+     *
+     * @return array<string,array<string,string|array>>
+     */
+    private static function node_schema() {
+        $gift = array('products' => 'ids', 'limit' => 'int');
+        return array(
+            'trigger_qty'        => array('qty' => 'int', 'categories' => 'ids'),
+            'trigger_total'      => array('min' => 'float'),
+            'trigger_coupon'     => array('code' => 'text'),
+            'trigger_role'       => array('roles' => 'roles'),
+            'action_discount'    => array(
+                'qty'    => 'int',
+                'amount' => 'float',
+                'kind'   => array('percentage', 'fixed'),
+                'target' => array('cheapest', 'all'),
+            ),
+            'action_gift_choice' => $gift,
+            'action_gift_auto'   => $gift,
+        );
+    }
+
+    /**
+     * Validate decoded flow nodes against node_schema().
+     *
+     * Input has already been through INCV_Helpers::sanitize_request_tree() (keys and values
+     * sanitized). Here every node is checked again: unknown node types and cfg keys are
+     * dropped, list values are re-indexed (array_values) so no request-supplied keys are
+     * kept, numbers are cast and clamped, roles must exist and enums must match.
+     *
+     * @param mixed $nodes Decoded, pre-sanitized JSON.
+     * @return array<int,array{type:string,cfg:array}>
      */
     private static function sanitize_nodes($nodes) {
         $clean = array();
         if (!is_array($nodes)) {
             return $clean;
         }
-        foreach (array_slice($nodes, 0, 50) as $node) {
-            if (!is_array($node)) {
+        $schema = self::node_schema();
+        $roles  = function_exists('wp_roles') ? array_keys(wp_roles()->roles) : array();
+
+        foreach (array_slice(array_values($nodes), 0, 50) as $node) {
+            if (!is_array($node) || !isset($node['type']) || !is_string($node['type'])) {
                 continue;
             }
-            $cfg = array();
-            if (isset($node['cfg']) && is_array($node['cfg'])) {
-                foreach ($node['cfg'] as $key => $value) {
-                    $key = sanitize_key($key);
-                    if (is_array($value)) {
-                        $cfg[$key] = array_map('sanitize_text_field', array_filter($value, 'is_scalar'));
-                    } elseif (is_scalar($value)) {
-                        $cfg[$key] = sanitize_text_field((string) $value);
+            $type = sanitize_key($node['type']);
+            if (!isset($schema[$type])) {
+                continue; // Unknown node type.
+            }
+            $raw_cfg = isset($node['cfg']) && is_array($node['cfg']) ? $node['cfg'] : array();
+            $cfg     = array();
+            foreach ($schema[$type] as $key => $kind) {
+                if (!isset($raw_cfg[$key])) {
+                    continue;
+                }
+                $value = $raw_cfg[$key];
+                if (is_array($kind)) {
+                    if (is_scalar($value) && in_array((string) $value, $kind, true)) {
+                        $cfg[$key] = (string) $value;
                     }
+                    continue;
+                }
+                switch ($kind) {
+                    case 'int':
+                        if (is_numeric($value)) {
+                            $cfg[$key] = max(1, min(100000, (int) $value));
+                        }
+                        break;
+                    case 'float':
+                        if (is_numeric($value)) {
+                            $cfg[$key] = max(0, min(100000000, (float) $value));
+                        }
+                        break;
+                    case 'text':
+                        if (is_scalar($value)) {
+                            $cfg[$key] = mb_substr(sanitize_text_field((string) $value), 0, 100);
+                        }
+                        break;
+                    case 'ids':
+                        $ids = array();
+                        foreach ((array) $value as $id) {
+                            if (is_scalar($id) && is_numeric($id) && (int) $id > 0) {
+                                $ids[] = absint($id);
+                            }
+                        }
+                        $cfg[$key] = array_slice(array_values(array_unique($ids)), 0, 500);
+                        break;
+                    case 'roles':
+                        $list = array();
+                        foreach ((array) $value as $role) {
+                            $role = is_scalar($role) ? sanitize_key((string) $role) : '';
+                            if ('' !== $role && in_array($role, $roles, true)) {
+                                $list[] = $role;
+                            }
+                        }
+                        $cfg[$key] = array_values(array_unique($list));
+                        break;
                 }
             }
+            if ('action_discount' === $type && isset($cfg['amount']) && 'fixed' !== ($cfg['kind'] ?? 'percentage')) {
+                $cfg['amount'] = min(100, $cfg['amount']);
+            }
             $clean[] = array(
-                'type' => isset($node['type']) && is_scalar($node['type']) ? sanitize_key($node['type']) : '',
+                'type' => $type,
                 'cfg'  => $cfg,
             );
         }
         return $clean;
     }
 
+    /**
+     * Compile a node flow into real mechanics.
+     * Payload: name, nodes (JSON array of {type, cfg}).
+     */
     public function ajax_create_flow() {
         check_ajax_referer('incv_create_flow', 'nonce');
         if (!current_user_can('manage_woocommerce')) {
             wp_send_json_error('forbidden');
         }
 
-        $name = sanitize_text_field(isset($_POST['name']) ? wp_unslash($_POST['name']) : '');
-        // The nodes arrive as one JSON string; decoded and sanitized key by key right away.
-        $nodes = array();
-        if (isset($_POST['nodes']) && is_string($_POST['nodes'])) {
-            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- JSON string; json_decode() output is sanitized by sanitize_nodes() on the same line.
-            $nodes = self::sanitize_nodes(json_decode(wp_unslash($_POST['nodes']), true));
-        }
+        $name = isset($_POST['name']) ? mb_substr(sanitize_text_field(wp_unslash($_POST['name'])), 0, 200) : '';
+        // The nodes arrive as one JSON string. get_posted_json() unslashes and decodes it,
+        // checks it is an array and sanitizes every key (sanitize_key) and value (wp_kses_post);
+        // sanitize_nodes() then validates each node against the node schema (whitelisted
+        // types and cfg keys, cast numbers, enum options, existing roles, re-indexed lists).
+        $nodes = self::sanitize_nodes(INCV_Helpers::get_posted_json('nodes', 100000));
 
         if (!$name) {
             wp_send_json_error(__( 'Please give the flow a name', 'incentiv' ));
@@ -173,8 +251,8 @@ class INCV_Flow_Builder {
         $gift = null;
 
         foreach ($nodes as $node) {
-            $type = isset($node['type']) ? sanitize_text_field($node['type']) : '';
-            $cfg = isset($node['cfg']) && is_array($node['cfg']) ? $node['cfg'] : array();
+            $type = $node['type'];
+            $cfg  = $node['cfg'];
 
             switch ($type) {
                 case 'trigger_qty':
@@ -188,10 +266,10 @@ class INCV_Flow_Builder {
                     $min_total = floatval($cfg['min'] ?? 0);
                     break;
                 case 'trigger_coupon':
-                    $coupon_code = strtoupper(sanitize_text_field($cfg['code'] ?? ''));
+                    $coupon_code = strtoupper($cfg['code'] ?? '');
                     break;
                 case 'trigger_role':
-                    $roles = array_map('sanitize_text_field', (array) ($cfg['roles'] ?? array()));
+                    $roles = $cfg['roles'] ?? array();
                     break;
                 case 'action_discount':
                     $tiers[] = array(

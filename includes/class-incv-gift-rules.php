@@ -166,12 +166,12 @@ class INCV_Gift_Rules {
                 return '';
             }
             $value = function_exists('wc_sanitize_taxonomy_name') ? wc_sanitize_taxonomy_name((string) $value) : sanitize_key((string) $value);
-            return substr(sanitize_text_field($value), 0, 200);
+            return mb_substr(sanitize_text_field($value), 0, 200);
         };
 
         $id = $text('id');
         $out['id']      = preg_match('/^[A-Za-z0-9_\-]{1,100}$/', $id) ? $id : '';
-        $out['name']    = substr($text('name'), 0, 200);
+        $out['name']    = mb_substr($text('name'), 0, 200);
         $out['enabled'] = $yes_no('enabled', 'yes');
         if (isset($input['status'])) {
             $out['status'] = $enum('status', array('active', 'draft'), 'active');
@@ -193,7 +193,7 @@ class INCV_Gift_Rules {
         $gift_discount_max             = 'discount' === $out['gift_type'] ? 100 : 1000000;
         $out['gift_discount']          = $number('gift_discount', 0, $gift_discount_max, '0');
         $out['gift_mode']              = $enum('gift_mode', array('product_page', 'cart_based'), 'product_page');
-        $out['cart_gift_notice']       = substr($text('cart_gift_notice'), 0, 500);
+        $out['cart_gift_notice']       = mb_substr($text('cart_gift_notice'), 0, 500);
         $out['cart_gift_display_mode'] = $enum('cart_gift_display_mode', array('inline', 'modal'), 'inline');
         $out['show_gift_selection']    = $yes_no('show_gift_selection', 'yes');
         $out['gift_limit_type']        = $enum('gift_limit_type', array('per_cart', 'per_product', 'unlimited'), 'per_cart');
@@ -290,10 +290,10 @@ class INCV_Gift_Rules {
 
         // Promo notice.
         $out['promo_notice_enabled']   = $yes_no('promo_notice_enabled', 'no');
-        $out['promo_notice_text']      = substr($textarea('promo_notice_text'), 0, 1000);
+        $out['promo_notice_text']      = mb_substr($textarea('promo_notice_text'), 0, 1000);
         $out['promo_notice_pages']     = $enum('promo_notice_pages', array('all', 'cart_checkout', 'product_only', 'shop_only', 'shop_product'), 'all');
         $out['promo_notice_link']      = isset($input['promo_notice_link']) && is_scalar($input['promo_notice_link']) ? esc_url_raw((string) $input['promo_notice_link']) : '';
-        $out['promo_notice_link_text'] = substr($text('promo_notice_link_text'), 0, 200);
+        $out['promo_notice_link_text'] = mb_substr($text('promo_notice_link_text'), 0, 200);
 
         // Quantity discounts on top of the gift.
         $out['combined_discount_enabled'] = $yes_no('combined_discount_enabled', 'no');
@@ -317,7 +317,7 @@ class INCV_Gift_Rules {
         $out['combined_discount_mode']           = $enum('combined_discount_mode', array('quantity', 'global'), 'quantity');
         $out['combined_discount_apply_to']       = $enum('combined_discount_apply_to', array('cheapest', 'most_expensive', 'all'), 'cheapest');
         $out['combined_discount_notice_enabled'] = $yes_no('combined_discount_notice_enabled', 'yes');
-        $out['combined_discount_notice_title']   = substr($text('combined_discount_notice_title'), 0, 200);
+        $out['combined_discount_notice_title']   = mb_substr($text('combined_discount_notice_title'), 0, 200);
         $color                                   = isset($input['combined_discount_notice_color']) && is_scalar($input['combined_discount_notice_color']) ? sanitize_hex_color((string) $input['combined_discount_notice_color']) : '';
         $out['combined_discount_notice_color']   = $color ? $color : '#4CAF50';
 
@@ -325,9 +325,10 @@ class INCV_Gift_Rules {
          * Lets an add-on keep (and sanitize) its own gift rule fields.
          *
          * @param array $out   Sanitized rule set.
-         * @param array $input Decoded, unsanitized input. Sanitize anything you read from it.
+         * @param array $input Decoded input after INCV_Helpers::sanitize_request_tree() (keys and values
+         *                     sanitized). Still validate anything you read from it against your own schema.
          */
-        return (array) apply_filters('incv_sanitize_gift_rule_set', $out, $input);
+        return (array) apply_filters('incv_sanitize_gift_rule_set', $out, INCV_Helpers::sanitize_request_tree($input));
     }
 
     /**
@@ -381,7 +382,7 @@ class INCV_Gift_Rules {
                     $out[$key] = (string) max($sizes[$key][0], min($sizes[$key][1], (int) $value));
                 }
             } elseif (in_array($key, $texts, true)) {
-                $out[$key] = substr(sanitize_text_field($value), 0, 300);
+                $out[$key] = mb_substr(sanitize_text_field($value), 0, 300);
             } elseif (isset($enums[$key])) {
                 if (in_array($value, $enums[$key], true)) {
                     $out[$key] = $value;
@@ -646,15 +647,13 @@ class INCV_Gift_Rules {
             return;
         }
 
-        // The rule arrives as one JSON string. It is decoded and then every field is
-        // validated and sanitized against the rule schema (sanitize_rule_set()) right away.
-        $rule_set = array();
-        if (isset($_POST['rule_set']) && is_string($_POST['rule_set'])) {
-            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- JSON string; json_decode() output is sanitized key by key on the next line.
-            $decoded  = json_decode(wp_unslash($_POST['rule_set']), true);
-            $rule_set = is_array($decoded) ? self::sanitize_rule_set($decoded) : array();
-        }
-        $is_draft = !empty($_POST['is_draft']);
+        // The rule arrives as one JSON string. get_posted_json() unslashes it, decodes it,
+        // checks it is an array and sanitizes every key (sanitize_key) and value (wp_kses_post).
+        // sanitize_rule_set() then validates it against the rule schema: only whitelisted
+        // keys are kept, numbers are cast and clamped, and options are checked against enums.
+        $decoded  = INCV_Helpers::get_posted_json('rule_set');
+        $rule_set = !empty($decoded) ? self::sanitize_rule_set($decoded) : array();
+        $is_draft = isset($_POST['is_draft']) && '1' === sanitize_text_field(wp_unslash($_POST['is_draft']));
 
         if (empty($rule_set) || !is_array($rule_set)) {
             self::debug_log('INCV Gift Rules: Empty rule set received');
@@ -768,12 +767,10 @@ class INCV_Gift_Rules {
 
         // The styling arrives as one JSON string. It is decoded and every known key is
         // validated against the styling schema right away; unknown keys are dropped.
-        $styling = array();
-        if (isset($_POST['styling']) && is_string($_POST['styling'])) {
-            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- JSON string; json_decode() output is sanitized key by key on the next line.
-            $decoded = json_decode(wp_unslash($_POST['styling']), true);
-            $styling = is_array($decoded) ? self::sanitize_styling_options($decoded) : array();
-        }
+        // get_posted_json(): unslash, decode, array check, every key and value sanitized.
+        // sanitize_styling_options(): whitelisted keys, hex colours, clamped sizes, enums.
+        $decoded = INCV_Helpers::get_posted_json('styling', 50000);
+        $styling = !empty($decoded) ? self::sanitize_styling_options($decoded) : array();
 
         if (empty($styling)) {
             wp_send_json_error('Invalid styling data');
