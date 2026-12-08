@@ -1,7 +1,7 @@
 === Incentiv – Advanced Promotions for WooCommerce ===
 Contributors: elis85
 Donate link: https://a-in.co.il/plugins/incentiv/
-Tags: discounts, quantity discounts, gifts, promotions
+Tags: bogo, buy one get one, free gift, quantity discounts, incentive
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
@@ -11,23 +11,23 @@ WC tested up to: 11.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-A promotions engine for WooCommerce: quantity and mix & match discounts, automatic gifts and BOGO, margin guards and a visual flow builder.
+WooCommerce discount rules for BOGO (buy one get one free), free gifts and quantity or mix & match discounts. Automatic customer incentives.
 
 == Description ==
 
-Incentiv (formerly Mix & Match Quantity Discounts) is a promotions engine for WooCommerce. Build quantity and mix & match discounts and automatic gifts, keep them profitable with margin guards, then see each promotion as a visual customer journey in the flow builder.
+Incentiv (formerly Mix & Match Quantity Discounts) is a promotions plugin for WooCommerce. Use it to set up BOGO (buy one get one free) deals, offer free gifts with a purchase, and build quantity and mix & match discount rules that apply automatically in the cart. Margin guards keep each promotion profitable, and the flow builder shows each one as a visual customer journey.
 
 **Main features**
 
-* **Quantity discounts**: discount tiers per product, category or mix & match combination.
-* **Automatic gifts (BOGO)**: a gift picker for the customer, stock awareness (out-of-stock gifts are not offered) and a cart fallback (if no gift was picked on the product page, it is offered in the cart).
-* **Rule wizard and editor**: a step indicator, quick-fill presets, a live preview and ready-made example rules.
+* **BOGO and free gifts**: gift rules with a gift picker for the customer, stock awareness (out-of-stock gifts are not offered) and a cart fallback (if no gift was picked on the product page, it is offered in the cart). A gift can be free, or offered at a percentage or fixed discount.
+* **Quantity and bulk discounts**: discount tiers per product, category or mix & match combination, so customers save more when they buy more.
+* **Discount rules**: a rule wizard and editor with a step indicator, quick-fill presets, a live preview and ready-made example rules.
 * **Coupon requirement**: make a rule apply only with a coupon code you choose.
 * **Visual flow builder**: each promotion as a customer journey.
 * **Margin guards and limits**: maximum discount, budget caps and a margin floor.
 * **Dashboard**: sales from discounts, gifts redeemed, discount type breakdown, funnel and top rules.
 * **Storefront**: Elementor widgets and shortcodes, discounts on the cheapest or most expensive item, and custom cart messages.
-* **Built for the Israeli market**: RTL-first admin and storefront (mini cart included), a Hebrew translation in the package, and discounts that stay exact on VAT-inclusive prices.
+* **Built for the Israeli market**: RTL-first admin and storefront (mini cart included), translatable into Hebrew, and discounts that stay exact on VAT-inclusive prices.
 * Rule diagnostics and debug mode.
 
 Everything listed above is free and complete. There are no locked features, licence keys or trial periods in this plugin.
@@ -38,10 +38,12 @@ Incentiv Pro is a separate add-on, sold on [a-in.co.il](https://a-in.co.il/plugi
 
 **Use cases**
 
+* Fashion: buy 5 items, get one free.
+* Gift with purchase: let the customer pick a gift on the product page or in the cart.
+* Quantity discounts: buy 3 or more, save 10%.
 * Coffee shops: buy 3 kg, get a discount on the cheapest one.
 * Electronics: discounts on large quantities.
-* Fashion: buy 5 items, get one free.
-* Any product where you want to encourage buying in quantity.
+* Any product where you want to encourage buying in quantity with a clear incentive.
 
 Incentiv is an independent plugin by All-IN. It is not affiliated with, endorsed by or sponsored by WooCommerce or Automattic. WooCommerce is a trademark of its respective owner.
 
@@ -58,17 +60,29 @@ Incentiv is an independent plugin by All-IN. It is not affiliated with, endorsed
 
 Yes, WooCommerce 4.0 or later.
 
+= Can I create a BOGO (buy one get one free) offer? =
+
+Yes. Both are part of the free plugin. Create a gift rule and choose which products are offered as the gift. The customer picks the gift on the product page or in the cart. For "buy 3, get one free" on the same product, use a quantity discount tier of 100% on the cheapest (or most expensive) item.
+
+= Can I offer a free gift with purchase? =
+
+Yes. Gift rules let you offer a free gift, or a gift at a percentage or fixed discount. You can limit a gift rule to a minimum or maximum cart total. The gift picker does not offer gifts that are out of stock.
+
+= Does Incentiv handle quantity and bulk discounts? =
+
+Yes. You define discount tiers by quantity, per product, per category or for a mix & match combination of products. Discounts can apply to the cheapest item, the most expensive item or all items.
+
 = Can customers mix different products? =
 
 Yes. That's what Mix & Match is for: customers can combine different products and still get the discount.
 
 = Is Hebrew supported? =
 
-Yes. The plugin was built for the Israeli market: the admin and storefront are RTL-first and a Hebrew (he_IL) translation is included. On stores that enter prices including VAT, discounts stay exact on the VAT-inclusive prices (using the store's WooCommerce tax settings).
+Yes. The plugin was built for the Israeli market: the admin and storefront are RTL-first and it is translatable into Hebrew. On stores that enter prices including VAT, discounts stay exact on the VAT-inclusive prices (using the store's WooCommerce tax settings).
 
 = Is the admin available in English? =
 
-Yes. All admin screens, storefront messages, emails and scripts use English source text and are translatable (text domain `incentiv`). A Hebrew (he_IL) translation ships with the plugin, so Hebrew sites look the same as before. The admin follows the site's text direction (RTL or LTR).
+Yes. All admin screens, storefront messages, emails and scripts use English source text and are translatable (text domain `incentiv`). The plugin is translatable into Hebrew through translate.wordpress.org. The admin follows the site's text direction (RTL or LTR).
 
 = How do I set up "buy 3, get one free"? =
 
