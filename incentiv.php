@@ -3,7 +3,7 @@
  * Plugin Name: Incentiv – Advanced Promotions for WooCommerce
  * Plugin URI: https://a-in.co.il/plugins/incentiv/
  * Description: Incentiv is a promotions engine for WooCommerce: quantity and mix & match discounts, automatic gifts and BOGO, margin guards and a visual flow builder. Every reason to buy more.
- * Version: 2.2.2
+ * Version: 2.2.3
  * Author: Eli Shvarzman
  * Author URI: https://a-in.co.il/
  * Text Domain: incentiv
@@ -23,7 +23,7 @@ if (!defined('ABSPATH')) {
 }
 
 // Define plugin constants
-define('INCV_VERSION', '2.2.2');
+define('INCV_VERSION', '2.2.3');
 define('INCV_PLUGIN_FILE', __FILE__);
 define('INCV_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('INCV_PLUGIN_URL', plugin_dir_url(__FILE__));
@@ -97,6 +97,7 @@ class INCV_Plugin {
         new INCV_Frontend();
         INCV_Rule_Banner::instance();
         INCV_Analytics::instance();
+        INCV_Engagement::instance();
 
         // Add-on modules (Incentiv Pro and others) register here.
         INCV_Modules::instance()->boot();
@@ -131,6 +132,9 @@ class INCV_Plugin {
             require_once INCV_PLUGIN_DIR . 'includes/class-incv-example-rules.php';
             require_once INCV_PLUGIN_DIR . 'includes/class-incv-rule-diagnostic.php';
         }
+
+        // Setup checklist and optional review request (the order counter also runs on the storefront).
+        require_once INCV_PLUGIN_DIR . 'includes/class-incv-engagement.php';
 
         // Load Elementor widget if Elementor is active
         if (did_action('elementor/loaded')) {
@@ -201,6 +205,9 @@ function incv_activate_plugin() {
     );
 
     add_option('incv_settings', $default_options);
+
+    // Start the clock for the optional review request (never resets on update).
+    add_option('incv_installed_at', time(), '', false);
 }
 
 /**

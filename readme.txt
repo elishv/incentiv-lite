@@ -5,7 +5,7 @@ Tags: bogo, buy one get one, free gift, quantity discounts, incentive
 Requires at least: 6.0
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 2.2.2
+Stable tag: 2.2.3
 WC requires at least: 4.0
 WC tested up to: 11.2
 License: GPLv2 or later
@@ -107,6 +107,10 @@ Incentiv does not contact any external service.
 5. What the customer sees: tier table, gift picker and the discounted cart.
 
 == Changelog ==
+
+= 2.2.3 =
+* New: a skippable setup checklist on the Incentiv admin screens that walks you through creating your first BOGO, free gift or quantity discount.
+* New: an optional review request for store admins, shown only on Incentiv screens and the Plugins screen after 14 days and at least one active rule or 10 orders. It can be snoozed with "Maybe later" or hidden with "I already did".
 
 = 2.2.2 =
 * Security: every JSON payload sent to the admin (gift rules, gift design, flows) is unslashed, decoded, checked to be an array and sanitized key by key and value by value, then validated against an allowed schema (known keys only, cast types, allowed options).

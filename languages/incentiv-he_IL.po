@@ -6217,3 +6217,104 @@ msgstr ""
 #: includes/class-incv-rule-banner-elementor-widget.php:148
 msgid "Incentiv Rule Banner — no matching rule has a banner for this context. Configure a banner image on a rule, or assign this widget to a product page."
 msgstr ""
+
+#: includes/class-incv-engagement.php:179
+msgid "Create a BOGO deal"
+msgstr "יצירת מבצע 1+1"
+
+#: includes/class-incv-engagement.php:180
+msgid "Buy one, get one free (or at a discount) with a gift rule."
+msgstr "קנו אחד, קבלו אחד חינם (או בהנחה) באמצעות כלל מתנה."
+
+#: includes/class-incv-engagement.php:182
+msgid "Set up BOGO"
+msgstr "הגדרת 1+1"
+
+#: includes/class-incv-engagement.php:187
+msgid "Add a free gift"
+msgstr "הוספת מתנה חינם"
+
+#: includes/class-incv-engagement.php:188
+msgid "Give a free product automatically when the cart qualifies."
+msgstr "מתן מוצר חינם באופן אוטומטי כשהעגלה עומדת בתנאים."
+
+#: includes/class-incv-engagement.php:190
+msgid "Set up a gift"
+msgstr "הגדרת מתנה"
+
+#: includes/class-incv-engagement.php:195
+msgid "Build a quantity discount"
+msgstr "בניית הנחת כמות"
+
+#: includes/class-incv-engagement.php:196
+msgid "Reward bigger carts, for example \"Buy 3, get 30% off\"."
+msgstr "תגמול על עגלות גדולות יותר, למשל \"קנו 3, קבלו 30% הנחה\"."
+
+#: includes/class-incv-engagement.php:198
+msgid "Open the rule wizard"
+msgstr "פתיחת אשף הכללים"
+
+#: includes/class-incv-engagement.php:258
+#: includes/class-incv-engagement.php:322
+msgid "You do not have permission to do this."
+msgstr "אין לכם הרשאה לבצע פעולה זו."
+
+#: includes/class-incv-product-gifts-v2.php:2705
+msgid "Your gift could not be added. Please reload the page and choose it again."
+msgstr ""
+
+#: includes/class-incv-product-gifts-v2.php:5187
+msgid "This gift is not available for your cart"
+msgstr ""
+
+#: templates/admin-onboarding.php:19
+msgid "Get started with Incentiv"
+msgstr "מתחילים עם Incentiv"
+
+#: templates/admin-onboarding.php:20
+msgid "Pick the kind of deal you want to offer first. Each one opens the matching wizard, and nothing goes live until you save it."
+msgstr "בחרו את סוג המבצע שתרצו להציע קודם. כל אפשרות פותחת את האשף המתאים, ושום דבר לא עולה לאוויר עד שתשמרו."
+
+#: templates/admin-onboarding.php:24
+msgid "Done, hide this"
+msgstr "סיימתי, להסתיר"
+
+#: templates/admin-onboarding.php:26
+msgid "Skip setup"
+msgstr "דילוג על ההגדרה"
+
+#: templates/admin-onboarding.php:43
+msgid "You already have an active rule. Check the Customer view tab to see what shoppers see."
+msgstr "כבר יש לכם כלל פעיל. בדקו בלשונית ״תצוגת לקוח״ מה הקונים רואים."
+
+#: templates/admin-review-notice.php:19
+msgid "How is Incentiv working for your store?"
+msgstr "איך Incentiv עובד בחנות שלכם?"
+
+#. translators: %s: number of active promotion rules.
+#: templates/admin-review-notice.php:25
+#, php-format
+msgid "You have %s active promotion rule. If Incentiv helps your store, a short review on WordPress.org helps other store owners find it."
+msgid_plural "You have %s active promotion rules. If Incentiv helps your store, a short review on WordPress.org helps other store owners find it."
+msgstr[0] "יש לכם כלל מבצע פעיל אחד. אם Incentiv עוזר לחנות שלכם, ביקורת קצרה ב-WordPress.org עוזרת לבעלי חנויות אחרים למצוא אותו."
+msgstr[1] "יש לכם %s כללי מבצע פעילים. אם Incentiv עוזר לחנות שלכם, ביקורת קצרה ב-WordPress.org עוזרת לבעלי חנויות אחרים למצוא אותו."
+
+#. translators: %s: number of orders.
+#: templates/admin-review-notice.php:31
+#, php-format
+msgid "Your store has taken %s order since you installed Incentiv. If Incentiv helps your store, a short review on WordPress.org helps other store owners find it."
+msgid_plural "Your store has taken %s orders since you installed Incentiv. If Incentiv helps your store, a short review on WordPress.org helps other store owners find it."
+msgstr[0] "החנות שלכם קיבלה הזמנה אחת מאז שהתקנתם את Incentiv. אם Incentiv עוזר לחנות שלכם, ביקורת קצרה ב-WordPress.org עוזרת לבעלי חנויות אחרים למצוא אותו."
+msgstr[1] "החנות שלכם קיבלה %s הזמנות מאז שהתקנתם את Incentiv. אם Incentiv עוזר לחנות שלכם, ביקורת קצרה ב-WordPress.org עוזרת לבעלי חנויות אחרים למצוא אותו."
+
+#: templates/admin-review-notice.php:38
+msgid "Leave a review"
+msgstr "כתיבת ביקורת"
+
+#: templates/admin-review-notice.php:39
+msgid "Maybe later"
+msgstr "אולי אחר כך"
+
+#: templates/admin-review-notice.php:40
+msgid "I already did"
+msgstr "כבר כתבתי"

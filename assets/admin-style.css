@@ -4725,3 +4725,31 @@ html:not([dir="rtl"]) .incv-back-btn .msr {
     .incv-gifts-layout { grid-template-columns: 1fr !important; }
     .incv-gifts-layout > div[style*="sticky"] { position: static !important; }
 }
+
+/* ═══════════ Setup checklist & review notice (2.2.3) ═══════════ */
+.incv-onboarding {
+	margin: 18px 0 22px; padding: 22px 24px;
+	background: #fff; border: 1px solid #e6def7; border-radius: 16px;
+	box-shadow: 0 8px 24px rgba(76, 29, 149, .06);
+}
+.incv-onboarding__head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+.incv-onboarding__title { margin: 0 0 4px; font-size: 18px; font-weight: 700; color: var(--incv-indigo, #4C1D95); }
+.incv-onboarding__sub { margin: 0; color: #5b5670; font-size: 13.5px; }
+.incv-onboarding__actions { display: flex; align-items: center; gap: 14px; }
+.incv-onboarding__skip { color: #6b6580; text-decoration: underline; font-size: 13px; }
+.incv-onboarding__steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 18px 0 0; padding: 0; list-style: none; }
+.incv-onboarding__step { display: flex; flex-direction: column; gap: 8px; padding: 16px; border: 1px solid #ece7f6; border-radius: 12px; background: #faf8ff; }
+.incv-onboarding__step-top { display: flex; align-items: center; gap: 8px; color: var(--incv-violet, #7C3AED); }
+.incv-onboarding__num { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; background: var(--incv-violet, #7C3AED); color: #fff; font-size: 12px; font-weight: 700; }
+.incv-onboarding__step-title { margin: 0; font-size: 15px; }
+.incv-onboarding__step-desc { margin: 0; color: #5b5670; font-size: 13px; flex: 1; }
+.incv-onboarding__step .incv-btn { align-self: flex-start; }
+.incv-onboarding__status { display: flex; align-items: center; gap: 6px; margin: 14px 0 0; color: #1f7a3a; font-size: 13px; }
+@media (max-width: 960px) { .incv-onboarding__steps { grid-template-columns: 1fr; } }
+
+.incv-review-notice .incv-review-notice__body { display: flex; gap: 14px; padding: 12px 4px; align-items: flex-start; }
+.incv-review-notice__logo { width: 40px; height: 40px; border-radius: 10px; flex-shrink: 0; }
+.incv-review-notice__title { margin: 0 0 4px; font-size: 14px; }
+.incv-review-notice__text { margin: 0 0 10px; }
+.incv-review-notice__buttons { display: flex; align-items: center; gap: 8px; margin: 0; flex-wrap: wrap; }
+.incv-review-notice__done { margin-inline-start: 6px; color: #646970; }

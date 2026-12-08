@@ -2,7 +2,7 @@
 # This file is distributed under the GPL v2 or later.
 msgid ""
 msgstr ""
-"Project-Id-Version: Incentiv – Advanced Promotions for WooCommerce 2.2.2\n"
+"Project-Id-Version: Incentiv – Advanced Promotions for WooCommerce 2.2.3\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/incentiv\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -6226,4 +6226,97 @@ msgstr ""
 
 #: assets/gift-selection.js:1832
 msgid "Connection error"
+msgstr ""
+
+#: includes/class-incv-engagement.php:179
+msgid "Create a BOGO deal"
+msgstr ""
+
+#: includes/class-incv-engagement.php:180
+msgid "Buy one, get one free (or at a discount) with a gift rule."
+msgstr ""
+
+#: includes/class-incv-engagement.php:182
+msgid "Set up BOGO"
+msgstr ""
+
+#: includes/class-incv-engagement.php:187
+msgid "Add a free gift"
+msgstr ""
+
+#: includes/class-incv-engagement.php:188
+msgid "Give a free product automatically when the cart qualifies."
+msgstr ""
+
+#: includes/class-incv-engagement.php:190
+msgid "Set up a gift"
+msgstr ""
+
+#: includes/class-incv-engagement.php:195
+msgid "Build a quantity discount"
+msgstr ""
+
+#: includes/class-incv-engagement.php:196
+msgid "Reward bigger carts, for example \"Buy 3, get 30% off\"."
+msgstr ""
+
+#: includes/class-incv-engagement.php:198
+msgid "Open the rule wizard"
+msgstr ""
+
+#: includes/class-incv-engagement.php:258
+#: includes/class-incv-engagement.php:322
+msgid "You do not have permission to do this."
+msgstr ""
+
+#: templates/admin-onboarding.php:19
+msgid "Get started with Incentiv"
+msgstr ""
+
+#: templates/admin-onboarding.php:20
+msgid "Pick the kind of deal you want to offer first. Each one opens the matching wizard, and nothing goes live until you save it."
+msgstr ""
+
+#: templates/admin-onboarding.php:24
+msgid "Done, hide this"
+msgstr ""
+
+#: templates/admin-onboarding.php:26
+msgid "Skip setup"
+msgstr ""
+
+#: templates/admin-onboarding.php:43
+msgid "You already have an active rule. Check the Customer view tab to see what shoppers see."
+msgstr ""
+
+#: templates/admin-review-notice.php:19
+msgid "How is Incentiv working for your store?"
+msgstr ""
+
+#. translators: %s: number of active promotion rules.
+#: templates/admin-review-notice.php:25
+#, php-format
+msgid "You have %s active promotion rule. If Incentiv helps your store, a short review on WordPress.org helps other store owners find it."
+msgid_plural "You have %s active promotion rules. If Incentiv helps your store, a short review on WordPress.org helps other store owners find it."
+msgstr[0] ""
+msgstr[1] ""
+
+#. translators: %s: number of orders.
+#: templates/admin-review-notice.php:31
+#, php-format
+msgid "Your store has taken %s order since you installed Incentiv. If Incentiv helps your store, a short review on WordPress.org helps other store owners find it."
+msgid_plural "Your store has taken %s orders since you installed Incentiv. If Incentiv helps your store, a short review on WordPress.org helps other store owners find it."
+msgstr[0] ""
+msgstr[1] ""
+
+#: templates/admin-review-notice.php:38
+msgid "Leave a review"
+msgstr ""
+
+#: templates/admin-review-notice.php:39
+msgid "Maybe later"
+msgstr ""
+
+#: templates/admin-review-notice.php:40
+msgid "I already did"
 msgstr ""

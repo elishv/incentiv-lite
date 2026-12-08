@@ -52,3 +52,6 @@ $tabs = INCV_Modules::admin_tabs();
         <?php endforeach; ?>
     </nav>
 </div>
+<hr class="wp-header-end" />
+
+<?php if (class_exists('INCV_Engagement')) { INCV_Engagement::render_onboarding(); } ?>
